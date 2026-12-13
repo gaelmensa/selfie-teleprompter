@@ -79,19 +79,28 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 #start h1{font-size:30px;margin:0 0 8px}
 #start p{color:#bbb;max-width:460px;margin:0 auto 18px}
 #rot{display:none}
+#gap{position:relative;display:grid;place-items:center}
+#mini{display:none;width:86%;max-height:70%;object-fit:cover;transform:scaleX(-1);border-radius:12px;box-shadow:0 0 0 2px rgba(0,0,0,.25)}
+body.lt1 #gap,body.lt1 #ctl{background:rgba(255,247,235,.9)} body.lt1 #scnName{color:#111;text-shadow:none} body.lt1 #rec{border-color:#111} body.lt2 #gap,body.lt2 #ctl{background:#fff7eb}
+body.lt1 #mini,body.lt2 #mini{display:block}
+body.lt2 #panel{background:#fff7eb;color:#111} body.lt2 #panel:after{background:linear-gradient(rgba(255,247,235,.7),transparent 22%,transparent 72%,rgba(255,247,235,.7))}
+body.lt2 #text .n{color:#a86b00} body.lt2 #text .end{color:rgba(0,0,0,.35)} body.lt2 #paused{color:rgba(0,0,0,.6)} body.lt2 #focus:before{background:#e0a200}
+body.lt2 #scnName{color:#111;text-shadow:none} body.lt2 #rec{border-color:#111}
+#light.on{background:#ffd23f;color:#111}
 </style>
 </head>
 <body class="L">
 <video id="cam" playsinline autoplay muted></video>
 <div id="app">
  <div id="panel"><div id="text"></div><div id="focus"></div><div id="count"></div><div id="paused"></div></div>
- <div id="gap"></div>
+ <div id="gap"><video id="mini" playsinline autoplay muted></video></div>
  <div id="ctl">
   <div id="scn"><button id="prev" aria-label="Previous scene">‹</button><div id="scnName"></div><button id="next" aria-label="Next scene">›</button></div>
   <button id="rec" aria-label="Record"><i></i></button>
   <div id="time">0:00</div>
   <div class="row"><button id="play">Rehearse</button><button id="restart">Top</button></div>
   <div class="row"><button id="openScenes">Scenes</button><button id="openSet">Settings</button></div>
+  <div class="row"><button id="light">Light: off</button></div>
  </div>
 </div>
 
@@ -128,6 +137,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
  <label for="sCd">Countdown</label><select id="sCd"><option value="0">None</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select>
  <label for="sSide">Camera side</label><select id="sSide"><option value="auto">Automatic</option><option value="L">Camera on the left</option><option value="R">Camera on the right</option></select>
  <label for="sQ">Video quality</label><select id="sQ"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (if Safari allows it)</option></select>
+ <label for="sLight">Screen light (front “flash”)</label><select id="sLight"><option value="0">Off</option><option value="1">Soft: warm light beside the text</option><option value="2">Full: whole screen lit, dark text</option></select>
+ <p class="hint">The LED flash is on the back of the phone, so it can’t light you with the selfie camera. The screen light works like the selfie flash: turn your brightness all the way up in Control Center for the strongest effect.</p>
  <label for="sMic">Microphone sound</label><select id="sMic"><option value="raw">Natural (best with a clip-on mic)</option><option value="voice">Voice clean-up (noisy places)</option></select>
  <p class="hint" id="camInfo"></p>
  <p class="hint">Tap the text to pause or continue. Drag it to move back or forward. A keyboard or Bluetooth remote can use Space or Enter to pause, and arrow keys to change speed.</p>
@@ -152,7 +163,7 @@ const $=id=>document.getElementById(id);
 const LS={get(k,d){try{const v=localStorage.getItem('tp.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tp.'+k,JSON.stringify(v))}catch(e){}}};
 const SAMPLE=[{t:'Sample',x:'Hi! This is a sample scene.\n\nOpen Scenes to write your own lines, or open the link you were sent with your script in it.'}];
 let original=SAMPLE, scenes, cur=LS.get('cur',0);
-const S=Object.assign({fs:34,wpm:140,pw:60,bg:60,fo:50,cd:3,side:'auto',q:1080,mic:'raw'},LS.get('set',{}));
+const S=Object.assign({fs:34,wpm:140,pw:60,bg:60,fo:50,cd:3,side:'auto',q:1080,mic:'raw',light:0},LS.get('set',{}));
 const takes=LS.get('takes',{});
 
 /* ---------- scenes from link ---------- */
@@ -183,7 +194,8 @@ function lens(){
  return (a===-90||a===270)?'R':'L';
 }
 function layout(){
- side=lens(); document.body.className=side;
+ side=lens(); document.body.className=side+' lt'+S.light;
+ $('light').textContent='Light: '+['off','soft','full'][S.light]; $('light').classList.toggle('on',S.light>0);
  const r=document.documentElement.style;
  r.setProperty('--fs',S.fs+'px'); r.setProperty('--pw',S.pw+'%'); r.setProperty('--bgA',S.bg/100);
  placeFocus(); render();
@@ -242,6 +254,7 @@ async function startCam(){
   video:{facingMode:'user',width:{ideal:w},height:{ideal:h},frameRate:{ideal:30}},
   audio:{echoCancellation:voice,noiseSuppression:voice,autoGainControl:voice}});
  $('cam').srcObject=stream; await $('cam').play().catch(()=>{});
+ $('mini').srcObject=stream; $('mini').play().catch(()=>{});
  const st=stream.getVideoTracks()[0].getSettings();
  $('camInfo').textContent='Camera: '+(st.width||'?')+'×'+(st.height||'?')+(st.frameRate?' at '+Math.round(st.frameRate)+' fps':'')+'. The preview is mirrored like a selfie; the saved video is not.';
  wake();
@@ -364,9 +377,10 @@ $('resetAll').onclick=()=>{const b=$('resetAll');if(b.dataset.sure!=='1'){b.data
 
 /* settings */
 const binds=[['sFs','fs','vFs',v=>v+' px'],['sWpm','wpm','vWpm',v=>v],['sPw','pw','vPw',v=>v+'%'],['sBg','bg','vBg',v=>v+'%'],['sFo','fo','vFo',v=>v+'%']];
-function saveSet(){LS.set('set',S);binds.forEach(([i,k,o,f])=>{$(i).value=S[k];$(o).textContent=f(S[k])});layout()}
+function saveSet(){LS.set('set',S);if($('sLight'))$('sLight').value=String(S.light);binds.forEach(([i,k,o,f])=>{$(i).value=S[k];$(o).textContent=f(S[k])});layout()}
 binds.forEach(([i,k])=>$(i).addEventListener('input',e=>{S[k]=+e.target.value;saveSet()}));
-[['sCd','cd'],['sSide','side'],['sQ','q'],['sMic','mic']].forEach(([i,k])=>{$(i).value=String(S[k]);$(i).onchange=async e=>{S[k]=isNaN(+e.target.value)?e.target.value:+e.target.value;saveSet();if((k==='q'||k==='mic')&&stream&&!recording){try{await startCam()}catch(err){}}}});
+[['sCd','cd'],['sSide','side'],['sQ','q'],['sMic','mic'],['sLight','light']].forEach(([i,k])=>{$(i).value=String(S[k]);$(i).onchange=async e=>{S[k]=isNaN(+e.target.value)?e.target.value:+e.target.value;saveSet();if((k==='q'||k==='mic')&&stream&&!recording){try{await startCam()}catch(err){}}}});
+$('light').onclick=()=>{S.light=(S.light+1)%3;saveSet()};
 $('openSet').onclick=()=>{if(!recording)open('set')};
 
 initScenes().then(()=>{saveSet()});
